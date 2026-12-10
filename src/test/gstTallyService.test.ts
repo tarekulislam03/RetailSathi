@@ -9,6 +9,8 @@ import {
   isValidGstin,
 } from "../features/reports/services/gstTallyService";
 import { exportGstTallyPdf } from "../features/reports/services/gstTallyPdfService";
+import { buildGstSummaryWorkbook } from "../features/reports/services/gstSummaryExcelService";
+import * as XLSX from "xlsx";
 import { GstPageId } from "../features/reports/types/gstTallyTypes";
 
 describe("GST Reports & PDF Suite", () => {
@@ -160,5 +162,66 @@ describe("GST Reports & PDF Suite", () => {
         })
       ).resolves.toEqual({ success: true });
     }
+  });
+
+  it("builds a 3-sheet GST Excel workbook (Sales Records, HSN Wise Sales, Purchase Report)", async () => {
+    await createPurchase({
+      supplier_name: "Supplier One",
+      invoice_no: "PUR-100",
+      purchase_date: "2026-10-05",
+      gst_no: "19AABCU9603R1ZM",
+      contact_no: "9999999999",
+      items: [
+        {
+          product_name: "Oil 1L",
+          barcode: "OIL01",
+          batch_no: "B1",
+          hsn_code: "1512",
+          category: "Grocery",
+          purchase_price: 100,
+          mrp: 150,
+          selling_price: 130,
+          gst_rate: 5,
+          quantity: 10,
+          subtotal: 1000,
+        },
+      ],
+    });
+
+    const prods = await fetchProducts();
+    const oil = prods.find((p) => p.barcode === "OIL01")!;
+
+    await createSale({
+      customer_name: "Walk-in Buyer",
+      total_mrp: 150,
+      payment_mode: "Cash",
+      items: [
+        {
+          product_id: oil.id,
+          product_name: oil.name,
+          barcode: oil.barcode,
+          price: oil.price,
+          quantity: 2,
+          gst_rate: oil.gst_rate,
+        },
+      ],
+    });
+
+    const bundle = await fetchGstTallyReportBundle();
+    const wb = buildGstSummaryWorkbook(bundle);
+
+    expect(wb.SheetNames).toEqual([
+      "Sales Records",
+      "HSN Wise Sales",
+      "Purchase Report",
+    ]);
+
+    const salesRows = XLSX.utils.sheet_to_json(wb.Sheets["Sales Records"], { header: 1 }) as any[][];
+    const hsnRows = XLSX.utils.sheet_to_json(wb.Sheets["HSN Wise Sales"], { header: 1 }) as any[][];
+    const purchaseRows = XLSX.utils.sheet_to_json(wb.Sheets["Purchase Report"], { header: 1 }) as any[][];
+
+    expect(salesRows.some((r) => r.includes("Walk-in Buyer"))).toBe(true);
+    expect(hsnRows.some((r) => r.includes("1512"))).toBe(true);
+    expect(purchaseRows.some((r) => r.includes("Supplier One"))).toBe(true);
   });
 });

@@ -20,6 +20,7 @@ import {
   createPurchase,
   getAllPurchases,
   getPurchaseWithItems,
+  updatePurchaseDetails,
 } from "../features/purchases/services/purchaseService";
 import {
   fetchSuppliers,
@@ -583,6 +584,53 @@ describe("Retail Sathi Backend Logic Tests", () => {
       expect(filtered[0].supplier_name).toBe("Global Traders");
 
       console.log("purchases search test passed!");
+    });
+
+    it("should update only supplier and invoice details on a purchase record without altering items or stock", async () => {
+      const purchaseId = await createPurchase({
+        supplier_name: "Old Supplier",
+        invoice_no: "OLD-001",
+        purchase_date: "2026-09-01",
+        gst_no: "22AAAAA0000A1Z5",
+        contact_no: "9876543210",
+        items: [
+          {
+            product_name: "Tea Pack",
+            barcode: "TEA01",
+            batch_no: "B1",
+            hsn_code: "0902",
+            category: "Beverages",
+            purchase_price: 50,
+            mrp: 70,
+            selling_price: 65,
+            gst_rate: 5,
+            quantity: 20,
+            subtotal: 1000,
+          },
+        ],
+      });
+
+      await updatePurchaseDetails(purchaseId, {
+        supplier_name: "New Supplier Pvt Ltd",
+        invoice_no: "NEW-002",
+        purchase_date: "2026-09-15",
+        gst_no: "27BBBBB1111B1Z2",
+        contact_no: "9123456789",
+      });
+
+      const details = await getPurchaseWithItems(purchaseId);
+      expect(details.purchase).not.toBeNull();
+      expect(details.purchase?.supplier_name).toBe("New Supplier Pvt Ltd");
+      expect(details.purchase?.invoice_no).toBe("NEW-002");
+      expect(details.purchase?.purchase_date).toBe("2026-09-15");
+      expect(details.purchase?.gst_no).toBe("27BBBBB1111B1Z2");
+      expect(details.purchase?.contact_no).toBe("9123456789");
+      expect(details.purchase?.total_amount).toBe(1000);
+      expect(details.purchase?.item_count).toBe(1);
+      expect(details.items.length).toBe(1);
+
+      const products = await fetchProducts();
+      expect(products[0].stock).toBe(20);
     });
   });
 

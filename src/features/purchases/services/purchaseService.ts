@@ -3,6 +3,7 @@ import {
   Purchase,
   PurchaseItem,
   CreatePurchaseInput,
+  UpdatePurchaseDetailsInput,
   PurchaseStatsData,
 } from "../types";
 import { Product } from "../../inventory/types";
@@ -185,6 +186,47 @@ export async function createPurchase(
   }
 
   return purchaseId;
+}
+
+/**
+ * Update only supplier and invoice header details for an existing purchase record.
+ */
+export async function updatePurchaseDetails(
+  purchaseId: number,
+  input: UpdatePurchaseDetailsInput
+): Promise<void> {
+  const supplierName = input.supplier_name.trim();
+  const invoiceNo = input.invoice_no.trim();
+  const purchaseDate = input.purchase_date.trim();
+
+  if (!supplierName) {
+    throw new Error("Supplier name is required");
+  }
+  if (!invoiceNo) {
+    throw new Error("Invoice number is required");
+  }
+  if (!purchaseDate) {
+    throw new Error("Invoice date is required");
+  }
+
+  const db = await getDb();
+  await db.execute(
+    `UPDATE purchases
+     SET supplier_name = $1,
+         invoice_no = $2,
+         purchase_date = $3,
+         gst_no = $4,
+         contact_no = $5
+     WHERE id = $6`,
+    [
+      supplierName,
+      invoiceNo,
+      purchaseDate,
+      input.gst_no.trim(),
+      input.contact_no.trim(),
+      purchaseId,
+    ]
+  );
 }
 
 export async function getPurchaseStats(): Promise<PurchaseStatsData> {

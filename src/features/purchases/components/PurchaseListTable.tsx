@@ -1,18 +1,20 @@
 import React, { useState, useEffect } from "react";
 import { Purchase } from "../types";
 import { Pagination } from "../../../components/common/Pagination";
-import { formatTo12Hour } from "../../../utils/dateUtils";
+import { formatPurchaseDate } from "../../../utils/dateUtils";
 
 interface PurchaseListTableProps {
   purchases: Purchase[];
   searchTerm?: string;
   onViewDetails: (purchaseId: number) => void;
+  onEditPurchase: (purchase: Purchase) => void;
 }
 
 export const PurchaseListTable: React.FC<PurchaseListTableProps> = ({
   purchases,
   searchTerm,
   onViewDetails,
+  onEditPurchase,
 }) => {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
@@ -61,20 +63,38 @@ export const PurchaseListTable: React.FC<PurchaseListTableProps> = ({
               <tr key={p.id}>
                 <td>#{p.id}</td>
                 <td className="font-semibold">{p.invoice_no}</td>
-                <td>{formatTo12Hour(p.created_at || p.purchase_date)}</td>
+                <td>{formatPurchaseDate(p.purchase_date, p.created_at)}</td>
                 <td>{p.supplier_name}</td>
                 <td>{p.gst_no || "-"}</td>
                 <td>{p.contact_no || "-"}</td>
                 <td>{p.item_count} items</td>
                 <td className="price-tag">₹{p.total_amount.toFixed(2)}</td>
                 <td>
-                  <button
-                    className="btn secondary-btn"
-                    style={{ padding: "3px 8px", fontSize: "0.82rem" }}
-                    onClick={() => onViewDetails(p.id)}
-                  >
-                    View Items
-                  </button>
+                  <div className="action-buttons" style={{ justifyContent: "center" }}>
+                    <button
+                      type="button"
+                      className="btn secondary-btn"
+                      style={{ padding: "3px 8px", fontSize: "0.82rem" }}
+                      onClick={() => onViewDetails(p.id)}
+                    >
+                      View Items
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-icon edit-btn"
+                      style={{
+                        padding: "3px 8px",
+                        fontSize: "0.82rem",
+                        background: "linear-gradient(to bottom, #ffffff 0%, #dbeafd 100%)",
+                        borderColor: "#3b82f6",
+                        color: "#1d4ed8",
+                      }}
+                      onClick={() => onEditPurchase(p)}
+                      title="Edit Supplier & Invoice Details"
+                    >
+                      Edit
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}

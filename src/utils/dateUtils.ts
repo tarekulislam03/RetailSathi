@@ -106,3 +106,29 @@ export function formatTo12Hour(
 
   return dateInput ? String(dateInput) : "—";
 }
+
+/**
+ * Format a purchase invoice date (YYYY-MM-DD) cleanly, falling back to created_at.
+ */
+export function formatPurchaseDate(
+  purchaseDate?: string | null,
+  createdAt?: string | null
+): string {
+  const raw = (purchaseDate || "").trim();
+  if (raw) {
+    const ymd = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (ymd) {
+      const [, y, m, d] = ymd;
+      const dt = new Date(Number(y), Number(m) - 1, Number(d));
+      if (!isNaN(dt.getTime())) {
+        return dt.toLocaleDateString("en-IN", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+        });
+      }
+    }
+    return formatTo12Hour(raw);
+  }
+  return formatTo12Hour(createdAt);
+}
