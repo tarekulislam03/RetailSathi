@@ -10,6 +10,7 @@ import {
 } from "../services/aiBillImportService";
 import { PurchaseListTable } from "../components/PurchaseListTable";
 import { AddPurchaseModal } from "../components/AddPurchaseModal";
+import { EditPurchaseModal } from "../components/EditPurchaseModal";
 import { PurchaseDetailsModal } from "../components/PurchaseDetailsModal";
 import { ManageSuppliersModal } from "../components/ManageSuppliersModal";
 import { AiBillReviewModal } from "../components/AiBillReviewModal";
@@ -23,6 +24,7 @@ export const PurchasesPage: React.FC = () => {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isManageSuppliersOpen, setIsManageSuppliersOpen] = useState(false);
   const [selectedDetailsId, setSelectedDetailsId] = useState<number | null>(null);
+  const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null);
   const [notification, setNotification] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -187,6 +189,7 @@ export const PurchasesPage: React.FC = () => {
             purchases={filteredPurchases}
             searchTerm={searchQuery}
             onViewDetails={(id) => setSelectedDetailsId(id)}
+            onEditPurchase={(purchase) => setEditingPurchase(purchase)}
           />
         )}
       </section>
@@ -204,6 +207,16 @@ export const PurchasesPage: React.FC = () => {
       <PurchaseDetailsModal
         purchaseId={selectedDetailsId}
         onClose={() => setSelectedDetailsId(null)}
+      />
+
+      <EditPurchaseModal
+        purchase={editingPurchase}
+        onClose={() => setEditingPurchase(null)}
+        onSaveSuccess={() => {
+          setEditingPurchase(null);
+          showNotification("Purchase details updated successfully!");
+          loadData();
+        }}
       />
 
       <AiBillReviewModal

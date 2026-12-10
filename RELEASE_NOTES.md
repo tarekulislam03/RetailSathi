@@ -1,3 +1,14 @@
+# Retail Sathi v0.3.8 - Purchase Supplier/Date Edit & 3-Sheet GST Excel Export
+
+### 🚀 Key Features & Enhancements
+- **Edit Purchase Supplier & Invoice Details**:
+  - Added an **Edit** button on each purchase record in the Purchases page so users can update supplier details (Supplier Name, Invoice No, Invoice Date, GST No, and Contact No) without modifying line items or inventory stock.
+  - Updated Purchases table and details modal to display the invoice date (`purchase_date`).
+- **3-Sheet GST Excel Export**:
+  - Added an **Export Excel** button on the GST Reports page to download a 3-sheet `.xlsx` workbook containing **Sales Records**, **HSN Wise Sales**, and **Purchase Report** for the selected period and counter.
+
+---
+
 # Retail Sathi v0.3.7 - Manual Lucky Draw Active Points Deduction
 
 ### 🚀 Key Changes & Fixes

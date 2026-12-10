@@ -20,6 +20,7 @@ import {
 } from "../services/gstCaPackPdfService";
 import { fetchGstTallyReportBundle } from "../services/gstTallyService";
 import { exportGstTallyPdf } from "../services/gstTallyPdfService";
+import { exportGstSummaryExcel } from "../services/gstSummaryExcelService";
 import {
   BreadcrumbItem,
   GstPageId,
@@ -35,6 +36,7 @@ export const GstReportPage: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [exportingPdf, setExportingPdf] = useState<boolean>(false);
+  const [exportingExcel, setExportingExcel] = useState<boolean>(false);
 
   // Filters
   const [periodMode, setPeriodMode] = useState<PeriodMode>("month");
@@ -192,6 +194,24 @@ export const GstReportPage: React.FC = () => {
     }
   };
 
+  const handleExportExcel = async () => {
+    if (!bundle) return;
+    try {
+      setExportingExcel(true);
+      const res = await exportGstSummaryExcel(bundle);
+      if (res.filePath) {
+        alert(`Excel exported successfully!\n\nSaved to: ${res.filePath}`);
+      } else {
+        alert("Excel report generated and downloaded successfully!");
+      }
+    } catch (err: any) {
+      console.error("Excel export failed:", err);
+      alert("Failed to export Excel: " + (err?.message || err));
+    } finally {
+      setExportingExcel(false);
+    }
+  };
+
   if (loading && !bundle) {
     return (
       <div style={{ padding: "40px", textAlign: "center", fontSize: "0.95rem" }}>
@@ -234,8 +254,10 @@ export const GstReportPage: React.FC = () => {
       breadcrumbs={breadcrumbs}
       onNavigateBreadcrumb={handleNavigateBreadcrumb}
       onExportPdf={handleExportPdf}
+      onExportExcel={handleExportExcel}
       onPrint={() => window.print()}
       exportingPdf={exportingPdf}
+      exportingExcel={exportingExcel}
       loading={loading}
       reconciliation={reconciliation}
     >

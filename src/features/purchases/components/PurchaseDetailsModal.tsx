@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Purchase, PurchaseItem } from "../types";
 import { getPurchaseWithItems } from "../services/purchaseService";
 import { Pagination } from "../../../components/common/Pagination";
-import { formatTo12Hour } from "../../../utils/dateUtils";
+import { formatPurchaseDate } from "../../../utils/dateUtils";
 
 interface PurchaseDetailsModalProps {
   purchaseId: number | null;
@@ -83,7 +83,7 @@ export const PurchaseDetailsModal: React.FC<PurchaseDetailsModalProps> = ({
                   <strong>Invoice No:</strong> {purchase.invoice_no}
                 </div>
                 <div>
-                  <strong>Date:</strong> {formatTo12Hour(purchase.created_at || purchase.purchase_date)}
+                  <strong>Invoice Date:</strong> {formatPurchaseDate(purchase.purchase_date, purchase.created_at)}
                 </div>
                 <div>
                   <strong>Contact No:</strong> {purchase.contact_no || "N/A"}

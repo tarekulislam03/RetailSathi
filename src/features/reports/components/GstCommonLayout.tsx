@@ -21,8 +21,10 @@ interface GstCommonLayoutProps {
   breadcrumbs: BreadcrumbItem[];
   onNavigateBreadcrumb: (index: number) => void;
   onExportPdf: () => void;
+  onExportExcel?: () => void;
   onPrint: () => void;
   exportingPdf: boolean;
+  exportingExcel?: boolean;
   loading: boolean;
   reconciliation: ReconciliationSummary;
   children: React.ReactNode;
@@ -55,8 +57,10 @@ export const GstCommonLayout: React.FC<GstCommonLayoutProps> = ({
   breadcrumbs,
   onNavigateBreadcrumb,
   onExportPdf,
+  onExportExcel,
   onPrint,
   exportingPdf,
+  exportingExcel = false,
   loading,
   reconciliation,
   children,
@@ -152,6 +156,25 @@ export const GstCommonLayout: React.FC<GstCommonLayoutProps> = ({
           </div>
 
           <div className="no-print" style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            {onExportExcel && (
+              <button
+                type="button"
+                onClick={onExportExcel}
+                disabled={loading || exportingExcel}
+                style={{
+                  background: "#15803d",
+                  color: "#ffffff",
+                  border: "1px solid #166534",
+                  padding: "7px 14px",
+                  fontWeight: 700,
+                  fontSize: "0.8rem",
+                  borderRadius: "3px",
+                  cursor: "pointer",
+                }}
+              >
+                {exportingExcel ? "Exporting Excel..." : "Export Excel"}
+              </button>
+            )}
             <button
               type="button"
               onClick={onExportPdf}

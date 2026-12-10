@@ -51,6 +51,14 @@ export interface CreatePurchaseInput {
   items: PurchaseItemDraft[];
 }
 
+export interface UpdatePurchaseDetailsInput {
+  supplier_name: string;
+  invoice_no: string;
+  purchase_date: string;
+  gst_no: string;
+  contact_no: string;
+}
+
 export interface PurchaseStatsData {
   totalPurchasesCount: number;
   totalSpend: number;
