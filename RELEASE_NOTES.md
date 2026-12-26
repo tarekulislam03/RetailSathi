@@ -1,3 +1,12 @@
+# Retail Sathi v0.3.10 - Multi-Counter Sales Sync Deduplication Fix
+
+### 🚀 Key Fixes
+- **Fixed Doubled Sales Reports on Synced Counters**:
+  - Added cloud `invoice_no` reconciliation in `pullSales()` so stale or legacy `INV-YYYYMMDD-*` local `sales` rows that were migrated on another machine are automatically cleaned up instead of persisting alongside the new `INV-AB-*` rows.
+  - Added count-mismatch and renamed-invoice detection so affected machines self-heal on the next sync cycle without losing any pending offline sales in `sync_jobs`.
+
+---
+
 # Retail Sathi v0.3.9 - FY Serial Invoice Numbers & Purchase Details Add/Edit
 
 ### 🚀 Key Features & Enhancements
