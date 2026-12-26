@@ -21,6 +21,9 @@ import {
   getAllPurchases,
   getPurchaseWithItems,
   updatePurchaseDetails,
+  updatePurchaseItem,
+  deletePurchaseItem,
+  deletePurchase,
 } from "../features/purchases/services/purchaseService";
 import {
   fetchSuppliers,
@@ -631,6 +634,164 @@ describe("Retail Sathi Backend Logic Tests", () => {
 
       const products = await fetchProducts();
       expect(products[0].stock).toBe(20);
+    });
+
+    it("should edit a purchase item, adjust inventory stock, and recalculate purchase total", async () => {
+      const purchaseId = await createPurchase({
+        supplier_name: "Alpha Traders",
+        invoice_no: "ALP-001",
+        purchase_date: "2026-09-20",
+        gst_no: "",
+        contact_no: "",
+        items: [
+          {
+            product_name: "Coffee 200g",
+            barcode: "COF200",
+            batch_no: "CB1",
+            hsn_code: "0901",
+            category: "Beverages",
+            purchase_price: 100,
+            mrp: 150,
+            selling_price: 140,
+            gst_rate: 5,
+            quantity: 10,
+            subtotal: 1000,
+          },
+          {
+            product_name: "Sugar 1kg",
+            barcode: "SUG1K",
+            batch_no: "SB1",
+            hsn_code: "1701",
+            category: "Groceries",
+            purchase_price: 40,
+            mrp: 50,
+            selling_price: 48,
+            gst_rate: 0,
+            quantity: 5,
+            subtotal: 200,
+          },
+        ],
+      });
+
+      const before = await getPurchaseWithItems(purchaseId);
+      expect(before.items.length).toBe(2);
+      const coffeeItem = before.items[0];
+
+      await updatePurchaseItem(coffeeItem.id, {
+        product_name: "Coffee 200g Jar",
+        barcode: "COF200",
+        batch_no: "CB1",
+        hsn_code: "0901",
+        category: "Beverages",
+        purchase_price: 120,
+        mrp: 160,
+        selling_price: 150,
+        gst_rate: 12,
+        quantity: 15,
+      });
+
+      const after = await getPurchaseWithItems(purchaseId);
+      expect(after.purchase?.total_amount).toBe(120 * 15 + 200);
+      expect(after.purchase?.item_count).toBe(2);
+      expect(after.items[0].product_name).toBe("Coffee 200g Jar");
+      expect(after.items[0].quantity).toBe(15);
+      expect(after.items[0].subtotal).toBe(1800);
+
+      const products = await fetchProducts();
+      const coffeeProd = products.find((p) => p.barcode === "COF200");
+      expect(coffeeProd?.stock).toBe(15);
+      expect(coffeeProd?.cost_price).toBe(120);
+      expect(coffeeProd?.price).toBe(150);
+    });
+
+    it("should delete a purchase item, revert inventory stock, and update purchase totals", async () => {
+      const purchaseId = await createPurchase({
+        supplier_name: "Beta Traders",
+        invoice_no: "BET-001",
+        purchase_date: "2026-09-21",
+        gst_no: "",
+        contact_no: "",
+        items: [
+          {
+            product_name: "Milk Powder",
+            barcode: "MILK1",
+            batch_no: "MB1",
+            hsn_code: "0402",
+            category: "Dairy",
+            purchase_price: 200,
+            mrp: 250,
+            selling_price: 240,
+            gst_rate: 5,
+            quantity: 8,
+            subtotal: 1600,
+          },
+          {
+            product_name: "Biscuit Pack",
+            barcode: "BISC1",
+            batch_no: "BB1",
+            hsn_code: "1905",
+            category: "Snacks",
+            purchase_price: 20,
+            mrp: 30,
+            selling_price: 25,
+            gst_rate: 18,
+            quantity: 10,
+            subtotal: 200,
+          },
+        ],
+      });
+
+      const before = await getPurchaseWithItems(purchaseId);
+      const milkItem = before.items[0];
+
+      await deletePurchaseItem(milkItem.id);
+
+      const after = await getPurchaseWithItems(purchaseId);
+      expect(after.items.length).toBe(1);
+      expect(after.purchase?.item_count).toBe(1);
+      expect(after.purchase?.total_amount).toBe(200);
+
+      const products = await fetchProducts();
+      const milkProd = products.find((p) => p.barcode === "MILK1");
+      expect(milkProd?.stock).toBe(0);
+    });
+
+    it("should delete an entire purchase entry, remove its items, and revert inventory stock", async () => {
+      const purchaseId = await createPurchase({
+        supplier_name: "Gamma Traders",
+        invoice_no: "GAM-001",
+        purchase_date: "2026-09-22",
+        gst_no: "",
+        contact_no: "",
+        items: [
+          {
+            product_name: "Rice 5kg",
+            barcode: "RICE5",
+            batch_no: "RB1",
+            hsn_code: "1006",
+            category: "Grains",
+            purchase_price: 250,
+            mrp: 320,
+            selling_price: 300,
+            gst_rate: 0,
+            quantity: 12,
+            subtotal: 3000,
+          },
+        ],
+      });
+
+      await deletePurchase(purchaseId);
+
+      const allPurchases = await getAllPurchases();
+      expect(allPurchases.length).toBe(0);
+
+      const details = await getPurchaseWithItems(purchaseId);
+      expect(details.purchase).toBeNull();
+      expect(details.items.length).toBe(0);
+
+      const products = await fetchProducts();
+      const riceProd = products.find((p) => p.barcode === "RICE5");
+      expect(riceProd?.stock).toBe(0);
     });
   });
 

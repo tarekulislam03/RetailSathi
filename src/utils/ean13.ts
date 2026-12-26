@@ -55,6 +55,16 @@ export function invoiceToEan13(invoiceNo: string, fallbackId?: number): string {
     return str.slice(0, 12) + calculateEan13CheckDigit(str.slice(0, 12));
   }
 
+  // If serial FY invoice pattern: INV-AB-YYZZ-000-000-001
+  // Encode as YYZZ + last 8 digits of serial (12 digits total) + check digit
+  const serialMatch = str.match(/^INV-AB-(\d{4})-(\d{3})-(\d{3})-(\d{3})$/i);
+  if (serialMatch) {
+    const [, fy, g1, g2, g3] = serialMatch;
+    const serial8 = `${g1}${g2}${g3}`.slice(-8);
+    const base12 = `${fy}${serial8}`;
+    return base12 + calculateEan13CheckDigit(base12);
+  }
+
   // If standard invoice pattern: INV-YYYYMMDD-HHMMSS-RAND
   // E.g. INV-20261014-232139-704 -> YYMMDDHHMMSS = 261014232139 (12 digits)
   const invMatch = str.match(/^INV-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/i);

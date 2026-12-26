@@ -10,6 +10,10 @@ import {
 import { generateInvoiceInfo, getRealTime } from "../../../services/realTimeService";
 import { parseSaleDate } from "../../../utils/dateUtils";
 import { invoiceToEan13 } from "../../../utils/ean13";
+import {
+  formatSerialInvoiceNo,
+  generateNextSerialInvoiceNo,
+} from "../../../utils/invoiceUtils";
 
 function extractSaleDueAmount(saleObj: {
   due_amount?: number;
@@ -101,8 +105,9 @@ export async function createSale(input: CreateSaleInput): Promise<Sale> {
     }
   }
 
-  // Calibrated real-world invoice number and timestamp (in Asia/Kolkata timezone)
-  const { invoiceNo, localCreatedAt } = generateInvoiceInfo();
+  // Calibrated real-world timestamp (in Asia/Kolkata timezone) and FY-scoped serial invoice number
+  const { localCreatedAt } = generateInvoiceInfo();
+  const invoiceNo = await generateNextSerialInvoiceNo(db, getRealTime());
 
   // Subtotal (Total MRP), Discount, Inclusive GST, and Grand Total
   let sellingTotal = 0;
@@ -361,19 +366,32 @@ export async function fetchSaleByInvoice(invoiceNo: string): Promise<Sale | null
 
   // 2. EAN-13 barcode scan match (13 digits)
   if (sales.length === 0 && /^\d{13}$/.test(trimmed)) {
-    // If derived from INV-YYYYMMDD-HHMMSS-RRR (YYMMDDHHMMSS + C)
-    const yy = trimmed.slice(0, 2);
-    const mm = trimmed.slice(2, 4);
-    const dd = trimmed.slice(4, 6);
-    const hh = trimmed.slice(6, 8);
-    const min = trimmed.slice(8, 10);
-    const ss = trimmed.slice(10, 12);
-    const invPrefix = `INV-20${yy}${mm}${dd}-${hh}${min}${ss}%`;
+    // Try new serial invoice format: YYZZ + 8-digit serial + check digit
+    const fy = trimmed.slice(0, 4);
+    const serial = parseInt(trimmed.slice(4, 12), 10);
+    if (serial > 0) {
+      const candidateInv = formatSerialInvoiceNo(fy, serial);
+      sales = await db.select<Sale[]>(
+        "SELECT * FROM sales WHERE invoice_no = $1 LIMIT 1",
+        [candidateInv]
+      );
+    }
 
-    sales = await db.select<Sale[]>(
-      "SELECT * FROM sales WHERE invoice_no LIKE $1 LIMIT 1",
-      [invPrefix]
-    );
+    // Fallback: legacy INV-YYYYMMDD-HHMMSS-RRR (YYMMDDHHMMSS + C)
+    if (sales.length === 0) {
+      const yy = trimmed.slice(0, 2);
+      const mm = trimmed.slice(2, 4);
+      const dd = trimmed.slice(4, 6);
+      const hh = trimmed.slice(6, 8);
+      const min = trimmed.slice(8, 10);
+      const ss = trimmed.slice(10, 12);
+      const invPrefix = `INV-20${yy}${mm}${dd}-${hh}${min}${ss}%`;
+
+      sales = await db.select<Sale[]>(
+        "SELECT * FROM sales WHERE invoice_no LIKE $1 LIMIT 1",
+        [invPrefix]
+      );
+    }
 
     // Fallback: match against recent sales using invoiceToEan13
     if (sales.length === 0) {

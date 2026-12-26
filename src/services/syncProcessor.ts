@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { getDb, rawExecute } from "./database";
+import { getDb, migrateLegacySalesInvoices, rawExecute } from "./database";
 
 const DEFAULT_SUPABASE_URL = "https://icrlnkszpdeuwbqnkcwu.supabase.co";
 const DEFAULT_SUPABASE_ANON_KEY =
@@ -1046,6 +1046,10 @@ async function pullSales(): Promise<boolean> {
         await rawExecute("DELETE FROM sales WHERE invoice_no = $1", [ls.invoice_no]);
       }
     }
+  }
+
+  if (salesData.length > 0) {
+    await migrateLegacySalesInvoices(db);
   }
 
   recordTableSynced("sales", salesProbe);

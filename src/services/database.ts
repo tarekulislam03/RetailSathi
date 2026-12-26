@@ -1,7 +1,14 @@
 import Database, { QueryResult } from "@tauri-apps/plugin-sql";
 import { triggerSync } from "./syncProcessor";
+import { parseSaleDate } from "../utils/dateUtils";
+import {
+  formatSerialInvoiceNo,
+  getFinancialYearCode,
+  parseSerialInvoiceNo,
+} from "../utils/invoiceUtils";
 
 let dbInstance: Database | null = null;
+let dbInitPromise: Promise<Database> | null = null;
 let rawExecuteFn: ((query: string, bindValues?: unknown[]) => Promise<QueryResult>) | null = null;
 
 const SYNC_TABLES = new Set([
@@ -182,15 +189,80 @@ function setupSyncInterceptor(db: Database) {
 }
 
 export async function getDb(): Promise<Database> {
-  if (!dbInstance) {
-    const rawDb = await Database.load("sqlite:retail_sathi.db");
-    await initTables(rawDb);
-    setupSyncInterceptor(rawDb);
-    dbInstance = rawDb;
-    // Trigger initial background sync for any pending offline jobs
-    triggerSync(500);
+  if (dbInstance) return dbInstance;
+  if (!dbInitPromise) {
+    dbInitPromise = (async () => {
+      const rawDb = await Database.load("sqlite:retail_sathi.db");
+      await initTables(rawDb);
+      setupSyncInterceptor(rawDb);
+      dbInstance = rawDb;
+      await migrateLegacySalesInvoices(rawDb);
+      // Trigger initial background sync for any pending offline jobs
+      triggerSync(500);
+      return rawDb;
+    })().catch((err) => {
+      dbInitPromise = null;
+      throw err;
+    });
   }
-  return dbInstance;
+  return dbInitPromise;
+}
+
+/**
+ * Converts any legacy sales invoice_no values (e.g. INV-YYYYMMDD-...) into
+ * financial-year-scoped serial numbers (INV-AB-YYZZ-000-000-001) in chronological order.
+ * Runs via the sync-intercepted db so Supabase cloud records are updated as well.
+ */
+export async function migrateLegacySalesInvoices(db: Database): Promise<void> {
+  try {
+    const allSales = await db.select<
+      { id: number; invoice_no: string; created_at?: string }[]
+    >("SELECT id, invoice_no, created_at FROM sales ORDER BY id ASC");
+
+    if (allSales.length === 0) return;
+
+    const legacySales = allSales.filter((s) => !parseSerialInvoiceNo(s.invoice_no));
+    if (legacySales.length === 0) return;
+
+    const maxSerialByFy = new Map<string, number>();
+    for (const s of allSales) {
+      const parsed = parseSerialInvoiceNo(s.invoice_no);
+      if (parsed) {
+        const prev = maxSerialByFy.get(parsed.fyCode) || 0;
+        if (parsed.serial > prev) {
+          maxSerialByFy.set(parsed.fyCode, parsed.serial);
+        }
+      }
+    }
+
+    const withDates = legacySales.map((s) => {
+      const d = parseSaleDate(s.created_at, s.invoice_no) || new Date();
+      return { ...s, timeMs: d.getTime(), date: d };
+    });
+
+    withDates.sort((a, b) => a.timeMs - b.timeMs || a.id - b.id);
+
+    console.log(`[Migration] Converting ${withDates.length} legacy sales invoice(s) to INV-AB-YYZZ-000-000-001 format...`);
+
+    for (const s of withDates) {
+      const fyCode = getFinancialYearCode(s.date);
+      const nextSerial = (maxSerialByFy.get(fyCode) || 0) + 1;
+      maxSerialByFy.set(fyCode, nextSerial);
+      const newInv = formatSerialInvoiceNo(fyCode, nextSerial);
+
+      await db.execute(
+        "UPDATE sales SET invoice_no = $1 WHERE invoice_no = $2",
+        [newInv, s.invoice_no]
+      );
+      await db.execute(
+        "UPDATE sale_items SET invoice_no = $1 WHERE invoice_no = $2",
+        [newInv, s.invoice_no]
+      );
+    }
+    console.log(`[Migration] Converted ${withDates.length} legacy sales invoice(s).`);
+  } catch (migErr) {
+    console.warn("Could not migrate legacy sales invoice numbers:", migErr);
+  }
 }
 
 async function initTables(db: Database) {
