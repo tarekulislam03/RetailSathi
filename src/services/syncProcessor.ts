@@ -826,6 +826,59 @@ async function pullPurchases(): Promise<boolean> {
 }
 
 /**
+ * Reconciles local SQLite `sales` against Supabase `invoice_no`s and removes any
+ * stale/renamed local sales (e.g. legacy INV-YYYYMMDD-* rows that were migrated
+ * on another machine) that no longer exist in Supabase and are not pending in sync_jobs.
+ */
+async function reconcileStaleLocalSales(
+  db: Awaited<ReturnType<typeof getDb>>,
+  localSales: { id: number; invoice_no: string; created_at?: string }[],
+  cloudInvoiceSetOverride?: Set<string>,
+  minCreatedAtCutoff?: string
+): Promise<number> {
+  let cloudInvoiceSet = cloudInvoiceSetOverride;
+  if (!cloudInvoiceSet) {
+    const { data: allCloudInvoices, error } = await fetchRowsPaginated(
+      "sales",
+      "invoice_no"
+    );
+    if (error || !allCloudInvoices) {
+      if (error) {
+        console.warn("[SyncProcessor] Failed to fetch cloud invoice_no list for reconciliation:", error);
+      }
+      return 0;
+    }
+    cloudInvoiceSet = new Set(
+      allCloudInvoices.map((r) => r.invoice_no).filter(Boolean)
+    );
+  }
+
+  let removedCount = 0;
+  for (const ls of localSales) {
+    if (!ls.invoice_no) continue;
+    if (minCreatedAtCutoff && ls.created_at && ls.created_at < minCreatedAtCutoff) {
+      continue;
+    }
+    if (!cloudInvoiceSet.has(ls.invoice_no)) {
+      const pending = await db.select<{ count: number }[]>(
+        "SELECT count(*) as count FROM sync_jobs WHERE (UPPER(LTRIM(query)) LIKE 'INSERT INTO SALES%' OR UPPER(LTRIM(query)) LIKE 'UPDATE SALES%') AND query LIKE '%' || $1 || '%'",
+        [ls.invoice_no]
+      );
+      if (pending && pending[0] && pending[0].count > 0) {
+        continue;
+      }
+      await rawExecute(
+        "DELETE FROM sale_items WHERE sale_id = $1 OR invoice_no = $2",
+        [ls.id, ls.invoice_no]
+      );
+      await rawExecute("DELETE FROM sales WHERE id = $1", [ls.id]);
+      removedCount++;
+    }
+  }
+  return removedCount;
+}
+
+/**
  * Pull sales and sale_items from Supabase Cloud into local SQLite.
  * - Uses cheap change check first so idle polls download 0 rows.
  * - After the first full sync on a counter, only pulls the last 60 days of sales
@@ -837,13 +890,30 @@ async function pullSales(): Promise<boolean> {
 
   const salesProbe = await checkTableChanged("sales");
   const itemsProbe = await checkTableChanged("sale_items");
+
+  const localSales = await db.select<
+    {
+      id: number;
+      invoice_no: string;
+      created_at?: string;
+      total_amount?: number;
+      grand_total?: number;
+      payment_mode?: string;
+    }[]
+  >(
+    "SELECT id, invoice_no, created_at, total_amount, grand_total, payment_mode FROM sales"
+  );
+
+  const hasCountMismatch =
+    salesProbe.latestCount != null && localSales.length > salesProbe.latestCount;
+
   if (!salesProbe.changed && !itemsProbe.changed) {
+    if (hasCountMismatch) {
+      return (await reconcileStaleLocalSales(db, localSales)) > 0;
+    }
     return false;
   }
 
-  const localSales = await db.select<{ id: number; invoice_no: string; created_at?: string }[]>(
-    "SELECT id, invoice_no, created_at FROM sales"
-  );
   const hasLocalHistory = localSales.length > 0 && Boolean(tableSyncState["sales"]?.initialSyncDone);
 
   // 60-day window cutoff for subsequent syncs
@@ -868,6 +938,16 @@ async function pullSales(): Promise<boolean> {
     return false;
   }
 
+  // Detect if any pulled cloud sale has the same timestamp/totals/payment as an existing local sale
+  // with a different invoice_no (e.g. legacy INV-* migrated to INV-AB-* on another machine).
+  const localSignatureMap = new Map<string, string>();
+  for (const ls of localSales) {
+    if (!ls.invoice_no) continue;
+    const sig = `${ls.created_at || ""}|${Number(ls.total_amount) || 0}|${Number(ls.grand_total) || 0}|${ls.payment_mode || ""}`;
+    localSignatureMap.set(sig, ls.invoice_no);
+  }
+  let hasRenamedInvoiceMatch = false;
+
   // Map to resolve Supabase sale.id -> invoice_no
   const cloudSaleIdToInvoice = new Map<number, string>();
 
@@ -875,6 +955,13 @@ async function pullSales(): Promise<boolean> {
   for (const s of salesData) {
     if (!s.invoice_no) continue;
     cloudSaleIdToInvoice.set(s.id, s.invoice_no);
+
+    const cloudCreatedAt = s.created_at || new Date().toISOString();
+    const sig = `${cloudCreatedAt}|${Number(s.total_amount) || 0}|${Number(s.grand_total) || 0}|${s.payment_mode || ""}`;
+    const existingLocalInv = localSignatureMap.get(sig);
+    if (existingLocalInv && existingLocalInv !== s.invoice_no) {
+      hasRenamedInvoiceMatch = true;
+    }
 
     await rawExecute(
       `INSERT INTO sales (invoice_no, customer_name, customer_phone, total_amount, discount, tax_amount, grand_total, payment_mode, marketing_person_id, customer_id, loyalty_points, created_at)
@@ -1025,27 +1112,33 @@ async function pullSales(): Promise<boolean> {
     }
   }
 
-  // 3. Handle deleted sales from cloud (only when a full or 60-day window scan was run, not incremental)
+  // 3. Handle deleted / stale / renamed sales from cloud
+  let removedCount = 0;
   if (!salesProbe.canIncremental) {
-    const cloudInvoiceSet = new Set(salesData.map((s) => s.invoice_no));
-    for (const ls of refreshedLocalSales) {
-      if (!ls.invoice_no) continue;
-      // When using the 60-day window, never delete local historical sales older than 60 days
-      if (hasLocalHistory && ls.created_at && ls.created_at < cutoffDateIso) {
-        continue;
-      }
-      if (!cloudInvoiceSet.has(ls.invoice_no)) {
-        const pending = await db.select<{ count: number }[]>(
-          "SELECT count(*) as count FROM sync_jobs WHERE query LIKE '%' || $1 || '%'",
-          [ls.invoice_no]
-        );
-        if (pending && pending[0] && pending[0].count > 0) {
-          continue;
-        }
-        await rawExecute("DELETE FROM sale_items WHERE invoice_no = $1", [ls.invoice_no]);
-        await rawExecute("DELETE FROM sales WHERE invoice_no = $1", [ls.invoice_no]);
-      }
-    }
+    const cloudInvoiceSet = new Set(salesData.map((s) => s.invoice_no).filter(Boolean));
+    removedCount = await reconcileStaleLocalSales(
+      db,
+      refreshedLocalSales,
+      cloudInvoiceSet,
+      hasLocalHistory ? cutoffDateIso : undefined
+    );
+  }
+
+  // If incremental sync (or 60-day window) still leaves extra local sales compared to cloud count,
+  // or a renamed invoice_no was detected, reconcile against the full cloud invoice_no list.
+  const remainingLocalCount = refreshedLocalSales.length - removedCount;
+  const stillHasExtraLocalSales =
+    (salesProbe.latestCount != null && remainingLocalCount > salesProbe.latestCount) ||
+    (removedCount === 0 && hasRenamedInvoiceMatch);
+
+  if (stillHasExtraLocalSales) {
+    const remainingLocalSales =
+      removedCount > 0
+        ? await db.select<{ id: number; invoice_no: string; created_at?: string }[]>(
+            "SELECT id, invoice_no, created_at FROM sales"
+          )
+        : refreshedLocalSales;
+    removedCount += await reconcileStaleLocalSales(db, remainingLocalSales);
   }
 
   if (salesData.length > 0) {
@@ -1054,7 +1147,7 @@ async function pullSales(): Promise<boolean> {
 
   recordTableSynced("sales", salesProbe);
   recordTableSynced("sale_items", itemsProbe);
-  return salesData.length > 0 || saleItemsData.length > 0;
+  return salesData.length > 0 || saleItemsData.length > 0 || removedCount > 0;
 }
 
 export const DB_UPDATED_EVENT = "retail_sathi_db_updated";

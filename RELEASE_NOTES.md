@@ -1,3 +1,25 @@
+# Retail Sathi v0.3.11 - Chronological Invoice Repair, Date Sorting & Duplicate Cleanup
+
+### 🚀 Key Fixes
+- **Chronological Invoice Serial Repair**:
+  - Added `repairSerialInvoicesChronologically` so any out-of-order or gapped FY serial invoice numbers (e.g., older bills migrated after newer bills) are automatically re-sequenced `1..N` in chronological order across local SQLite and Supabase.
+- **Prevented Local Duplicate Migration Loops**:
+  - Updated `migrateLegacySalesInvoices` to remove local legacy duplicates that already match an existing serial `INV-AB-*` sale instead of re-numbering them and queuing `UPDATE` jobs.
+  - Updated `reconcileStaleLocalSales` and `pullSales()` so full cloud reconciliation runs reliably whenever local counts exceed cloud counts.
+- **Date-Based Sales History Sorting**:
+  - Updated `fetchSalesWithItems` and `fetchSales` to sort newest-first by parsed sale date (`parseSaleDate`) instead of local SQLite `id DESC`, preventing older synced bills from jumping to the top.
+
+---
+
+# Retail Sathi v0.3.10 - Multi-Counter Sales Sync Deduplication Fix
+
+### 🚀 Key Fixes
+- **Fixed Doubled Sales Reports on Synced Counters**:
+  - Added cloud `invoice_no` reconciliation in `pullSales()` so stale or legacy `INV-YYYYMMDD-*` local `sales` rows that were migrated on another machine are automatically cleaned up instead of persisting alongside the new `INV-AB-*` rows.
+  - Added count-mismatch and renamed-invoice detection so affected machines self-heal on the next sync cycle without losing any pending offline sales in `sync_jobs`.
+
+---
+
 # Retail Sathi v0.3.9 - FY Serial Invoice Numbers & Purchase Details Add/Edit
 
 ### 🚀 Key Features & Enhancements
