@@ -216,15 +216,31 @@ export async function getDb(): Promise<Database> {
 export async function migrateLegacySalesInvoices(db: Database): Promise<void> {
   try {
     const allSales = await db.select<
-      { id: number; invoice_no: string; created_at?: string }[]
-    >("SELECT id, invoice_no, created_at FROM sales ORDER BY id ASC");
+      {
+        id: number;
+        invoice_no: string;
+        created_at?: string;
+        total_amount?: number;
+        grand_total?: number;
+        payment_mode?: string;
+      }[]
+    >("SELECT id, invoice_no, created_at, total_amount, grand_total, payment_mode FROM sales ORDER BY id ASC");
 
     if (allSales.length === 0) return;
 
     const legacySales = allSales.filter((s) => !parseSerialInvoiceNo(s.invoice_no));
     if (legacySales.length === 0) return;
 
+    const makeSig = (s: {
+      created_at?: string;
+      total_amount?: number;
+      grand_total?: number;
+      payment_mode?: string;
+    }) =>
+      `${s.created_at || ""}|${Number(s.total_amount) || 0}|${Number(s.grand_total) || 0}|${s.payment_mode || ""}`;
+
     const maxSerialByFy = new Map<string, number>();
+    const serialSignatures = new Set<string>();
     for (const s of allSales) {
       const parsed = parseSerialInvoiceNo(s.invoice_no);
       if (parsed) {
@@ -232,6 +248,7 @@ export async function migrateLegacySalesInvoices(db: Database): Promise<void> {
         if (parsed.serial > prev) {
           maxSerialByFy.set(parsed.fyCode, parsed.serial);
         }
+        serialSignatures.add(makeSig(s));
       }
     }
 
@@ -242,9 +259,23 @@ export async function migrateLegacySalesInvoices(db: Database): Promise<void> {
 
     withDates.sort((a, b) => a.timeMs - b.timeMs || a.id - b.id);
 
-    console.log(`[Migration] Converting ${withDates.length} legacy sales invoice(s) to INV-AB-YYZZ-000-000-001 format...`);
+    const execLocal = rawExecuteFn ?? db.execute.bind(db);
+    let converted = 0;
+    let deduped = 0;
 
     for (const s of withDates) {
+      const sig = makeSig(s);
+      if (serialSignatures.has(sig)) {
+        // Local duplicate of an already-migrated serial sale; remove locally without syncing DELETE to cloud
+        await execLocal(
+          "DELETE FROM sale_items WHERE sale_id = $1 OR invoice_no = $2",
+          [s.id, s.invoice_no]
+        );
+        await execLocal("DELETE FROM sales WHERE id = $1", [s.id]);
+        deduped++;
+        continue;
+      }
+
       const fyCode = getFinancialYearCode(s.date);
       const nextSerial = (maxSerialByFy.get(fyCode) || 0) + 1;
       maxSerialByFy.set(fyCode, nextSerial);
@@ -258,10 +289,97 @@ export async function migrateLegacySalesInvoices(db: Database): Promise<void> {
         "UPDATE sale_items SET invoice_no = $1 WHERE invoice_no = $2",
         [newInv, s.invoice_no]
       );
+      serialSignatures.add(sig);
+      converted++;
     }
-    console.log(`[Migration] Converted ${withDates.length} legacy sales invoice(s).`);
+    if (converted > 0 || deduped > 0) {
+      console.log(
+        `[Migration] Converted ${converted} legacy sales invoice(s) and removed ${deduped} local duplicate(s).`
+      );
+    }
+
+    await repairSerialInvoicesChronologically(db);
   } catch (migErr) {
     console.warn("Could not migrate legacy sales invoice numbers:", migErr);
+  }
+}
+
+/**
+ * Ensures all serial invoices (INV-AB-YYZZ-000-000-001) within each financial year
+ * are strictly sequential (1..N) in chronological order without gaps or out-of-order jumps
+ * (e.g., if an older bill was migrated after newer bills already had serials).
+ */
+export async function repairSerialInvoicesChronologically(db: Database): Promise<void> {
+  const rows = await db.select<
+    { id: number; invoice_no: string; created_at?: string }[]
+  >("SELECT id, invoice_no, created_at FROM sales ORDER BY id ASC");
+
+  const byFy = new Map<
+    string,
+    { id: number; invoice_no: string; timeMs: number; serial: number }[]
+  >();
+
+  for (const r of rows) {
+    const parsed = parseSerialInvoiceNo(r.invoice_no);
+    if (!parsed) continue;
+    const d = parseSaleDate(r.created_at, r.invoice_no);
+    const timeMs = d ? d.getTime() : 0;
+    if (!byFy.has(parsed.fyCode)) {
+      byFy.set(parsed.fyCode, []);
+    }
+    byFy.get(parsed.fyCode)!.push({
+      id: r.id,
+      invoice_no: r.invoice_no,
+      timeMs,
+      serial: parsed.serial,
+    });
+  }
+
+  for (const [fyCode, list] of byFy.entries()) {
+    list.sort((a, b) => a.timeMs - b.timeMs || a.id - b.id);
+
+    const changes: { id: number; oldInv: string; tmpInv: string; targetInv: string }[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const targetInv = formatSerialInvoiceNo(fyCode, i + 1);
+      if (list[i].invoice_no !== targetInv) {
+        changes.push({
+          id: list[i].id,
+          oldInv: list[i].invoice_no,
+          tmpInv: `__TMP_INV_${fyCode}_${list[i].id}__`,
+          targetInv,
+        });
+      }
+    }
+
+    if (changes.length === 0) continue;
+
+    console.log(
+      `[Migration] Re-sequencing ${changes.length} out-of-order/gapped invoice(s) in FY ${fyCode}...`
+    );
+
+    // Pass 1: move changed invoices to temporary placeholders to avoid UNIQUE(invoice_no) collisions
+    for (const ch of changes) {
+      await db.execute("UPDATE sales SET invoice_no = $1 WHERE invoice_no = $2", [
+        ch.tmpInv,
+        ch.oldInv,
+      ]);
+      await db.execute("UPDATE sale_items SET invoice_no = $1 WHERE invoice_no = $2", [
+        ch.tmpInv,
+        ch.oldInv,
+      ]);
+    }
+
+    // Pass 2: assign final chronological serial numbers
+    for (const ch of changes) {
+      await db.execute("UPDATE sales SET invoice_no = $1 WHERE invoice_no = $2", [
+        ch.targetInv,
+        ch.tmpInv,
+      ]);
+      await db.execute("UPDATE sale_items SET invoice_no = $1 WHERE invoice_no = $2", [
+        ch.targetInv,
+        ch.tmpInv,
+      ]);
+    }
   }
 }
 

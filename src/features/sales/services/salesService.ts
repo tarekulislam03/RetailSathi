@@ -153,6 +153,12 @@ export async function fetchSalesWithItems(): Promise<{
 }> {
   const db = await getDb();
   const sales = await db.select<Sale[]>("SELECT * FROM sales ORDER BY id DESC");
+  sales.sort((a, b) => {
+    const timeA = parseSaleDate(a.created_at, a.invoice_no)?.getTime() ?? 0;
+    const timeB = parseSaleDate(b.created_at, b.invoice_no)?.getTime() ?? 0;
+    if (timeB !== timeA) return timeB - timeA;
+    return b.id - a.id;
+  });
 
   // Fetch all sale items to calculate exact profits
   const allItems = await db.select<any[]>(`

@@ -835,7 +835,7 @@ async function reconcileStaleLocalSales(
   localSales: { id: number; invoice_no: string; created_at?: string }[],
   cloudInvoiceSetOverride?: Set<string>,
   minCreatedAtCutoff?: string
-): Promise<boolean> {
+): Promise<number> {
   let cloudInvoiceSet = cloudInvoiceSetOverride;
   if (!cloudInvoiceSet) {
     const { data: allCloudInvoices, error } = await fetchRowsPaginated(
@@ -846,14 +846,14 @@ async function reconcileStaleLocalSales(
       if (error) {
         console.warn("[SyncProcessor] Failed to fetch cloud invoice_no list for reconciliation:", error);
       }
-      return false;
+      return 0;
     }
     cloudInvoiceSet = new Set(
       allCloudInvoices.map((r) => r.invoice_no).filter(Boolean)
     );
   }
 
-  let removedAny = false;
+  let removedCount = 0;
   for (const ls of localSales) {
     if (!ls.invoice_no) continue;
     if (minCreatedAtCutoff && ls.created_at && ls.created_at < minCreatedAtCutoff) {
@@ -861,7 +861,7 @@ async function reconcileStaleLocalSales(
     }
     if (!cloudInvoiceSet.has(ls.invoice_no)) {
       const pending = await db.select<{ count: number }[]>(
-        "SELECT count(*) as count FROM sync_jobs WHERE query LIKE '%' || $1 || '%'",
+        "SELECT count(*) as count FROM sync_jobs WHERE (UPPER(LTRIM(query)) LIKE 'INSERT INTO SALES%' OR UPPER(LTRIM(query)) LIKE 'UPDATE SALES%') AND query LIKE '%' || $1 || '%'",
         [ls.invoice_no]
       );
       if (pending && pending[0] && pending[0].count > 0) {
@@ -872,10 +872,10 @@ async function reconcileStaleLocalSales(
         [ls.id, ls.invoice_no]
       );
       await rawExecute("DELETE FROM sales WHERE id = $1", [ls.id]);
-      removedAny = true;
+      removedCount++;
     }
   }
-  return removedAny;
+  return removedCount;
 }
 
 /**
@@ -909,7 +909,7 @@ async function pullSales(): Promise<boolean> {
 
   if (!salesProbe.changed && !itemsProbe.changed) {
     if (hasCountMismatch) {
-      return await reconcileStaleLocalSales(db, localSales);
+      return (await reconcileStaleLocalSales(db, localSales)) > 0;
     }
     return false;
   }
@@ -1113,10 +1113,10 @@ async function pullSales(): Promise<boolean> {
   }
 
   // 3. Handle deleted / stale / renamed sales from cloud
-  let removedStaleSales = false;
+  let removedCount = 0;
   if (!salesProbe.canIncremental) {
     const cloudInvoiceSet = new Set(salesData.map((s) => s.invoice_no).filter(Boolean));
-    removedStaleSales = await reconcileStaleLocalSales(
+    removedCount = await reconcileStaleLocalSales(
       db,
       refreshedLocalSales,
       cloudInvoiceSet,
@@ -1126,13 +1126,19 @@ async function pullSales(): Promise<boolean> {
 
   // If incremental sync (or 60-day window) still leaves extra local sales compared to cloud count,
   // or a renamed invoice_no was detected, reconcile against the full cloud invoice_no list.
+  const remainingLocalCount = refreshedLocalSales.length - removedCount;
   const stillHasExtraLocalSales =
-    !removedStaleSales &&
-    ((salesProbe.latestCount != null && refreshedLocalSales.length > salesProbe.latestCount) ||
-      hasRenamedInvoiceMatch);
+    (salesProbe.latestCount != null && remainingLocalCount > salesProbe.latestCount) ||
+    (removedCount === 0 && hasRenamedInvoiceMatch);
 
   if (stillHasExtraLocalSales) {
-    removedStaleSales = await reconcileStaleLocalSales(db, refreshedLocalSales);
+    const remainingLocalSales =
+      removedCount > 0
+        ? await db.select<{ id: number; invoice_no: string; created_at?: string }[]>(
+            "SELECT id, invoice_no, created_at FROM sales"
+          )
+        : refreshedLocalSales;
+    removedCount += await reconcileStaleLocalSales(db, remainingLocalSales);
   }
 
   if (salesData.length > 0) {
@@ -1141,7 +1147,7 @@ async function pullSales(): Promise<boolean> {
 
   recordTableSynced("sales", salesProbe);
   recordTableSynced("sale_items", itemsProbe);
-  return salesData.length > 0 || saleItemsData.length > 0 || removedStaleSales;
+  return salesData.length > 0 || saleItemsData.length > 0 || removedCount > 0;
 }
 
 export const DB_UPDATED_EVENT = "retail_sathi_db_updated";
