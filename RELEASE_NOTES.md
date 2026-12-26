@@ -1,3 +1,16 @@
+# Retail Sathi v0.3.9 - FY Serial Invoice Numbers & Purchase Details Add/Edit
+
+### 🚀 Key Features & Enhancements
+- **Financial-Year Serial Sales Invoice Numbers**:
+  - Updated sales invoice numbering to `INV-AB-YYZZ-000-000-001` (Indian Financial Year starting April 1 and resetting to `1` each new financial year).
+  - Updated EAN-13 receipt barcode encoding and barcode-scan return lookup for the new format, while preserving legacy barcode lookup.
+  - Added automatic chronological migration of existing `sales` and `sale_items` invoice numbers on startup and cloud sync.
+- **Add More Products & Edit Purchase from Purchase Details**:
+  - Added **+ Add More Products** and **Edit Purchase** buttons inside the Purchase Details modal, with inventory product search, barcode generation, staging list, and automatic stock/total recalculation.
+  - Enlarged the Purchase Details modal so all item columns and controls display comfortably.
+
+---
+
 # Retail Sathi v0.3.8 - Purchase Supplier/Date Edit & 3-Sheet GST Excel Export
 
 ### 🚀 Key Features & Enhancements

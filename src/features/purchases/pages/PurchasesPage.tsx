@@ -3,6 +3,7 @@ import { Purchase, AiBillImport } from "../types";
 import {
   getAllPurchases,
   createPurchase,
+  deletePurchase,
 } from "../services/purchaseService";
 import {
   getPendingAiBillImports,
@@ -24,6 +25,7 @@ export const PurchasesPage: React.FC = () => {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isManageSuppliersOpen, setIsManageSuppliersOpen] = useState(false);
   const [selectedDetailsId, setSelectedDetailsId] = useState<number | null>(null);
+  const [detailsRefreshKey, setDetailsRefreshKey] = useState(0);
   const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null);
   const [notification, setNotification] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -57,6 +59,31 @@ export const PurchasesPage: React.FC = () => {
     setTimeout(() => {
       setNotification(null);
     }, 4000);
+  }
+
+  async function handleDeletePurchase(purchase: Purchase) {
+    if (
+      !window.confirm(
+        `Are you sure you want to delete Purchase #${purchase.id} (Invoice: ${purchase.invoice_no}) from "${purchase.supplier_name}"? Inventory stock for its items will also be reverted.`
+      )
+    ) {
+      return;
+    }
+
+    try {
+      await deletePurchase(purchase.id);
+      if (selectedDetailsId === purchase.id) {
+        setSelectedDetailsId(null);
+      }
+      if (editingPurchase?.id === purchase.id) {
+        setEditingPurchase(null);
+      }
+      showNotification(`Purchase #${purchase.id} deleted & inventory stock reverted!`);
+      loadData(true);
+    } catch (err: any) {
+      console.error("Failed to delete purchase:", err);
+      showNotification(err?.message || "Failed to delete purchase entry.");
+    }
   }
 
   const filteredPurchases = searchQuery.trim()
@@ -190,6 +217,7 @@ export const PurchasesPage: React.FC = () => {
             searchTerm={searchQuery}
             onViewDetails={(id) => setSelectedDetailsId(id)}
             onEditPurchase={(purchase) => setEditingPurchase(purchase)}
+            onDeletePurchase={handleDeletePurchase}
           />
         )}
       </section>
@@ -206,7 +234,13 @@ export const PurchasesPage: React.FC = () => {
 
       <PurchaseDetailsModal
         purchaseId={selectedDetailsId}
+        refreshKey={detailsRefreshKey}
         onClose={() => setSelectedDetailsId(null)}
+        onEditPurchase={(purchase) => setEditingPurchase(purchase)}
+        onPurchaseUpdated={(msg) => {
+          if (msg) showNotification(msg);
+          loadData(true);
+        }}
       />
 
       <EditPurchaseModal
@@ -214,6 +248,7 @@ export const PurchasesPage: React.FC = () => {
         onClose={() => setEditingPurchase(null)}
         onSaveSuccess={() => {
           setEditingPurchase(null);
+          setDetailsRefreshKey((k) => k + 1);
           showNotification("Purchase details updated successfully!");
           loadData();
         }}

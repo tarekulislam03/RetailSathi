@@ -59,6 +59,19 @@ export interface UpdatePurchaseDetailsInput {
   contact_no: string;
 }
 
+export interface UpdatePurchaseItemInput {
+  product_name: string;
+  barcode: string;
+  batch_no: string;
+  hsn_code: string;
+  category: string;
+  purchase_price: number;
+  mrp: number;
+  selling_price: number;
+  gst_rate: number;
+  quantity: number;
+}
+
 export interface PurchaseStatsData {
   totalPurchasesCount: number;
   totalSpend: number;

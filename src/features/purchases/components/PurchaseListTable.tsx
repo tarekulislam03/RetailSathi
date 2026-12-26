@@ -8,6 +8,7 @@ interface PurchaseListTableProps {
   searchTerm?: string;
   onViewDetails: (purchaseId: number) => void;
   onEditPurchase: (purchase: Purchase) => void;
+  onDeletePurchase: (purchase: Purchase) => void;
 }
 
 export const PurchaseListTable: React.FC<PurchaseListTableProps> = ({
@@ -15,6 +16,7 @@ export const PurchaseListTable: React.FC<PurchaseListTableProps> = ({
   searchTerm,
   onViewDetails,
   onEditPurchase,
+  onDeletePurchase,
 }) => {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
@@ -93,6 +95,18 @@ export const PurchaseListTable: React.FC<PurchaseListTableProps> = ({
                       title="Edit Supplier & Invoice Details"
                     >
                       Edit
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-icon delete-btn"
+                      style={{
+                        padding: "3px 8px",
+                        fontSize: "0.82rem",
+                      }}
+                      onClick={() => onDeletePurchase(p)}
+                      title="Delete Purchase Entry"
+                    >
+                      Delete
                     </button>
                   </div>
                 </td>
