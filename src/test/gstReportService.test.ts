@@ -394,4 +394,56 @@ describe("GST Compliance & Stock Register Report Tests", () => {
     expect(report.summary.totalInwardQty).toBe(3);
     expect(report.summary.totalInwardAmount).toBeCloseTo(315.0, 2);
   });
+
+  it("should keep CGST and SGST equal on odd-paisa GST amounts", async () => {
+    await createPurchase({
+      supplier_name: "Odd Paise Supplier",
+      invoice_no: "ODD-1",
+      purchase_date: "2026-10-12",
+      gst_no: "27AABC1234F1Z1",
+      contact_no: "9876543210",
+      items: [
+        {
+          product_name: "Odd Paise Product",
+          barcode: "8908888888",
+          batch_no: "B1",
+          category: "General",
+          purchase_price: 20.0,
+          selling_price: 20.0,
+          gst_rate: 5,
+          quantity: 1,
+          subtotal: 20.0, // taxable = 19.05, totalGst = 0.95 (odd paise)
+        },
+      ],
+    });
+
+    const prods = await fetchProducts();
+    const prod = prods.find((p) => p.barcode === "8908888888")!;
+
+    await createSale({
+      customer_name: "Odd Paise Customer",
+      customer_phone: "9123456780",
+      total_mrp: 20.0,
+      discount: 0,
+      tax_amount: 0.95,
+      payment_mode: "CASH",
+      items: [
+        {
+          product_id: prod.id,
+          product_name: prod.name,
+          barcode: prod.barcode,
+          price: 20.0,
+          quantity: 1,
+          mrp: prod.mrp,
+          gst_rate: 5,
+        },
+      ],
+    });
+
+    const report = await fetchGstReportData();
+    expect(report.inwardItems[0].cgst).toBe(report.inwardItems[0].sgst);
+    expect(report.outwardItems[0].cgst).toBe(report.outwardItems[0].sgst);
+    expect(report.summary.totalInwardCgst).toBe(report.summary.totalInwardSgst);
+    expect(report.summary.totalOutwardCgst).toBe(report.summary.totalOutwardSgst);
+  });
 });

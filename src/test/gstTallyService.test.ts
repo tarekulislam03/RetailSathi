@@ -224,4 +224,58 @@ describe("GST Reports & PDF Suite", () => {
     expect(hsnRows.some((r) => r.includes("1512"))).toBe(true);
     expect(purchaseRows.some((r) => r.includes("Supplier One"))).toBe(true);
   });
+
+  it("keeps CGST and SGST equal even when total line tax has odd paise", async () => {
+    await createPurchase({
+      supplier_name: "Odd Paise Supplier",
+      invoice_no: "ODD-P-1",
+      purchase_date: "2026-10-01",
+      gst_no: "27AABCU9603R1ZM",
+      contact_no: "9876543210",
+      items: [
+        {
+          product_name: "Odd Paise Item",
+          barcode: "8901234999",
+          batch_no: "B-ODD",
+          hsn_code: "1512",
+          purchase_price: 20.0,
+          selling_price: 20.0,
+          gst_rate: 5,
+          quantity: 1,
+          subtotal: 20.0, // taxable = 19.05, totalTax = 0.95 (odd paise)
+        },
+      ],
+    });
+
+    const prods = await fetchProducts();
+    const item = prods.find((p) => p.barcode === "8901234999")!;
+
+    await createSale({
+      customer_name: "Odd Paise Buyer",
+      customer_phone: "9999999999",
+      total_mrp: 20.0,
+      discount: 0,
+      tax_amount: 0.95,
+      payment_mode: "CASH",
+      items: [
+        {
+          product_id: item.id,
+          product_name: item.name,
+          barcode: item.barcode,
+          price: 20.0,
+          quantity: 1,
+          gst_rate: 5,
+        },
+      ],
+    });
+
+    const bundle = await fetchGstTallyReportBundle();
+    const outVoucher = bundle.outwardVouchers[0];
+    const inVoucher = bundle.inwardVouchers[0];
+
+    expect(outVoucher.cgst).toBe(outVoucher.sgst);
+    expect(outVoucher.totalTax).toBeCloseTo(outVoucher.cgst + outVoucher.sgst, 2);
+    expect(inVoucher.cgst).toBe(inVoucher.sgst);
+    expect(inVoucher.totalTax).toBeCloseTo(inVoucher.cgst + inVoucher.sgst, 2);
+  });
 });
