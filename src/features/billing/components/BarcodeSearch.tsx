@@ -113,14 +113,12 @@ export const BarcodeSearch: React.FC<BarcodeSearchProps> = ({
   }, []);
 
   const searchMatches = quickSearch.trim()
-    ? products
-        .filter(
-          (p) =>
-            p.name.toLowerCase().includes(quickSearch.toLowerCase()) ||
-            p.barcode.toLowerCase().includes(quickSearch.toLowerCase()) ||
-            (p.batch_no && p.batch_no.toLowerCase().includes(quickSearch.toLowerCase()))
-        )
-        .slice(0, 8)
+    ? products.filter(
+        (p) =>
+          p.name.toLowerCase().includes(quickSearch.toLowerCase()) ||
+          p.barcode.toLowerCase().includes(quickSearch.toLowerCase()) ||
+          (p.batch_no && p.batch_no.toLowerCase().includes(quickSearch.toLowerCase()))
+      )
     : [];
 
   const lastScanTimeRef = useRef(0);

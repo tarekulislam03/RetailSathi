@@ -147,9 +147,14 @@ function computeLineTax(
   if (isInterState) {
     return { taxableValue, igst: totalTax, cgst: 0, sgst: 0, totalTax };
   }
-  const cgst = round2(totalTax / 2);
-  const sgst = round2(totalTax - cgst);
-  return { taxableValue, igst: 0, cgst, sgst, totalTax };
+  const halfTax = round2(totalTax / 2);
+  return {
+    taxableValue,
+    igst: 0,
+    cgst: halfTax,
+    sgst: halfTax,
+    totalTax: round2(halfTax * 2),
+  };
 }
 
 function buildReconciliation(

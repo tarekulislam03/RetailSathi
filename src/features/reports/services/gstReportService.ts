@@ -90,6 +90,20 @@ function normalizeDate(rawDate?: string): string {
 /**
  * Checks if a record date is within the specified start and end date range.
  */
+function splitInclusiveGst(
+  totalAmount: number,
+  gstRate: number
+): { taxableValue: number; cgst: number; sgst: number } {
+  if (gstRate <= 0) {
+    return { taxableValue: totalAmount, cgst: 0, sgst: 0 };
+  }
+  const taxableValue = Math.round((totalAmount / (1 + gstRate / 100)) * 100) / 100;
+  const totalGst = Math.round((totalAmount - taxableValue) * 100) / 100;
+  // Keep CGST and SGST identical (both share the same rate) instead of assigning remainder to SGST.
+  const halfGst = Math.round((totalGst / 2) * 100) / 100;
+  return { taxableValue, cgst: halfGst, sgst: halfGst };
+}
+
 function isDateInRange(
   recordDateStr?: string,
   startDate?: string,
@@ -327,17 +341,7 @@ export async function fetchGstReportData(
     const rate = Number(r.purchase_price) || 0;
     const totalAmount = Number(r.subtotal) || rate * qty;
     const gstRate = Number(r.gst_rate) || 0;
-
-    let taxableValue = totalAmount;
-    let totalGst = 0;
-
-    if (gstRate > 0) {
-      taxableValue = Math.round((totalAmount / (1 + gstRate / 100)) * 100) / 100;
-      totalGst = Math.round((totalAmount - taxableValue) * 100) / 100;
-    }
-
-    const cgst = Math.round((totalGst / 2) * 100) / 100;
-    const sgst = Math.round((totalGst - cgst) * 100) / 100;
+    const { taxableValue, cgst, sgst } = splitInclusiveGst(totalAmount, gstRate);
 
     inwardItems.push({
       id: `IN-${r.item_id}`,
@@ -377,17 +381,7 @@ export async function fetchGstReportData(
     const rate = Number(r.selling_price) || 0;
     const totalAmount = Number(r.total_price) || rate * qty;
     const gstRate = Number(r.gst_rate) || 0;
-
-    let taxableValue = totalAmount;
-    let totalGst = 0;
-
-    if (gstRate > 0) {
-      taxableValue = Math.round((totalAmount / (1 + gstRate / 100)) * 100) / 100;
-      totalGst = Math.round((totalAmount - taxableValue) * 100) / 100;
-    }
-
-    const cgst = Math.round((totalGst / 2) * 100) / 100;
-    const sgst = Math.round((totalGst - cgst) * 100) / 100;
+    const { taxableValue, cgst, sgst } = splitInclusiveGst(totalAmount, gstRate);
 
     outwardItems.push({
       id: `OUT-${r.item_id}`,

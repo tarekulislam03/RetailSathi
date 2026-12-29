@@ -1,3 +1,14 @@
+# Retail Sathi v0.4.1 - Equal CGST/SGST Rounding & Full Billing Search Results
+
+### 🚀 Key Fixes
+- **Equal CGST & SGST Amounts in GST Reports**:
+  - Fixed per-line-item rounding in `gstTallyService` (`computeLineTax`) and `gstReportService` (`splitInclusiveGst`) where odd-paisa total GST amounts previously assigned the extra `₹0.01` to CGST (`sgst = totalGst - cgst`), causing CGST and SGST totals to diverge across GST reports, GSTR-1/3B, CA Pack, Excel, and PDF exports.
+  - CGST and SGST now always receive the exact same rounded half-tax amount when sharing the same tax rate.
+- **Full Product Search Results on Billing Page**:
+  - Removed the 8-item cap in `BarcodeSearch` so all matching products appear in the billing search dropdown (scrollable within the dropdown container).
+
+---
+
 # Retail Sathi v0.3.11 - Chronological Invoice Repair, Date Sorting & Duplicate Cleanup
 
 ### 🚀 Key Fixes
